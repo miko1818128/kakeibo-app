@@ -23,22 +23,54 @@ function amountInfo(s){
  let rest=s;for(let i=a.length-1;i>=0;i--)rest=rest.slice(0,a[i].index)+' '+rest.slice(a[i].index+a[i][0].length);
  return {amount,rest:rest.replace(/\s+/g,' ').trim(),ambiguous:!amount};
 }
-function parseStatement(text,year){
- const rows=[];let date='',pending=[],lineSource=[];
- const add=(detail,amount,flag,source)=>{detail=norm(detail).replace(/^[・|:\s]+|[・|:\s]+$/g,'').slice(0,200);if(!detail&&!amount)return;rows.push({date,detail,amount,flag,source:source.slice(0,400)});};
- const flush=()=>{if(pending.length)add(pending.join(' '),'','金額を確認',lineSource.join('\n'));pending=[];lineSource=[];};
- for(const raw of String(text??'').split(/\r?\n/)){
-  let s=norm(raw).replace(/[｜|]/g,' ').replace(/\s+/g,' ');if(!s||ignore(s)||/^\d{1,2}:\d{2}$/.test(s)||/^(?:[＊*xX•]{2,}|\d{12,})/.test(s))continue;
+// Keep OCR reading order by physical image coordinates, not OCR text block order.
+function visualLines(data){
+ const words=(data?.words||[]).filter(w=>norm(w.text)&&w.bbox&&Number.isFinite(w.bbox.x0)&&Number.isFinite(w.bbox.y0)&&w.bbox.y1>w.bbox.y0);
+ if(!words.length)return String(data?.text||'').split(/\r?\n/).map((text,i)=>({text,y:i,h:1,spatial:false}));
+ const middle=a=>{a=[...a].sort((x,y)=>x-y);return a[Math.floor(a.length/2)]||1;};
+ const height=middle(words.map(w=>w.bbox.y1-w.bbox.y0)), groups=[];
+ for(const w of [...words].sort((a,b)=>(a.bbox.y0+a.bbox.y1)-(b.bbox.y0+b.bbox.y1)||a.bbox.x0-b.bbox.x0)){
+  const y=(w.bbox.y0+w.bbox.y1)/2,h=w.bbox.y1-w.bbox.y0;
+  let best=null,delta=Infinity;
+  for(const g of groups){const d=Math.abs(g.y-y), overlap=Math.min(g.y+g.h/2,w.bbox.y1)-Math.max(g.y-g.h/2,w.bbox.y0);
+   if(d<=Math.max(3,Math.min(height,Math.max(h,g.h))*.62)&&overlap>=Math.min(h,g.h)*.36&&d<delta){best=g;delta=d;}}
+  if(!best){groups.push({words:[w],y,h});continue;}
+  best.words.push(w);best.y=middle(best.words.map(v=>(v.bbox.y0+v.bbox.y1)/2));best.h=middle(best.words.map(v=>v.bbox.y1-v.bbox.y0));
+ }
+ return groups.sort((a,b)=>a.y-b.y).map(g=>({text:g.words.sort((a,b)=>a.bbox.x0-b.bbox.x0).map(w=>w.text).join(' '),y:g.y,h:height,spatial:true}));
+}
+const tidy=s=>norm(s).replace(/[｜|]/g,' ').replace(/\s+([,，])\s*/g,'$1').replace(/([,，])\s+(?=\d)/g,'$1').replace(/(\d)\s*([年月日])\s*/g,'$1$2').replace(/\s+/g,' ').trim();
+const merchantText=s=>s.replace(/\s*(?:一括払い|一括|本人|家族|[0-9]+回払い|[0-9]+回)\s*$/,'').replace(/^[・|:\s]+|[・|:\s]+$/g,'').trim();
+function parseStatement(input,year){
+ const lines=typeof input==='string'?visualLines({text:input}):visualLines(input),rows=[];let date='',run=[];
+ const add=(detail,amount,flag,source,day=date)=>{detail=merchantText(norm(detail)).slice(0,200);if(!detail&&!amount)return;rows.push({date:day,detail,amount,flag,source:source.slice(0,400)});};
+ const close=(a,b)=>!a.spatial||!b.spatial||Math.abs(a.y-b.y)<=Math.max(a.h,b.h)*2.45;
+ // Never concatenate several merchant names before matching a number. Only a
+ // single unambiguous neighbouring merchant/amount pair is eligible.
+ const flush=()=>{
+  if(!run.length)return;
+  const alternating=run.length%2===0&&run.every((x,i)=>x.kind===(i%2===0?run[0].kind:run[0].kind==='merchant'?'amount':'merchant'))&&run.every((x,i)=>i%2===0||close(run[i-1],x));
+  if(alternating){for(let i=0;i<run.length;i+=2){const a=run[i],b=run[i+1],m=a.kind==='merchant'?a:b,n=a.kind==='amount'?a:b;add(m.detail,n.amount,'別の行にあるため店舗と金額を確認',a.text+'\n'+b.text);}}
+  else for(const r of run){if(r.kind==='merchant')add(r.detail,'','金額との対応が不明・要確認',r.text);else add('',r.amount,'店舗との対応が不明・要確認',r.text);}
+  run=[];
+ };
+ for(const line of lines){
+  const raw=line.text;let s=tidy(raw);
+  if(!s||/^\d{1,2}:\d{2}$/.test(s))continue;
+  if(ignore(s)||/^(?:[＊*xX•]{2,}|\d{12,})/.test(s)){flush();continue;}
   const d=dateInfo(s,year);
-  if(d){flush();date=d.date;s=d.rest.replace(/^[（(]?[月火水木金土日](?:[)）]|曜)?(?:\s+|$)/,'').trim();if(!s)continue;if(ignore(s))continue;}
-  if(!date&&!d)continue;
+  if(d){flush();date=d.date;s=d.rest.replace(/^[（(]?[月火水木金土日](?:[)）]|曜)?(?:\s+|$)/,'').trim();if(!s||ignore(s))continue;}
+  // With no date, retain rows as review candidates rather than guessing.
   const a=amountInfo(s);
-  if(a?.negative){pending=[];lineSource=[];continue;}
+  if(a?.negative){flush();continue;}
   if(a){
-   const parts=[...pending];if(a.rest&&!ignore(a.rest))parts.push(a.rest);
-   add(parts.join(' '),a.amount,a.ambiguous?'金額の候補が複数・不明':parts.length?'':'店舗名を確認',[...lineSource,raw].join('\n'));pending=[];lineSource=[];
-  }else if(/[\p{L}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(s)){
-   if(pending.length>=2)flush();pending.push(s);lineSource.push(raw);
+   const m=merchantText(a.rest),hasMerchant=!!m&&!ignore(m)&&/[\p{L}]/u.test(m);
+   if(a.ambiguous){flush();add(hasMerchant?m:'','','金額の候補が複数・不明',raw);continue;}
+   if(hasMerchant){flush();add(m,a.amount,date?'':'利用日を確認',raw);}
+   else if(a.amount){run.push({...line,kind:'amount',amount:a.amount});}
+  }else if(/[\p{L}]/u.test(s)){
+   // Without the date, headers and unrelated navigation text are not merchants.
+   if(date)run.push({...line,kind:'merchant',detail:s});
   }
  }
  flush();return rows.slice(0,250);
@@ -58,10 +90,10 @@ function classify(detail,amount,db){
  return {purpose:find(db.purposes,p),classification:find(db.classes,c),reason:p||c?'店舗名から候補を設定':'用途・分類を選択'};
 }
 const duplicate=(r,records)=>Boolean(r.date&&r.amount&&r.payment&&(records||[]).some(x=>!x.deleted&&!x.deletedAt&&x.date===r.date&&Number(x.amount)===Number(r.amount)&&x.payment===r.payment));
-window.kakeiboCardImport={parseStatement,classify,duplicate,validDate};
+window.kakeiboCardImport={parseStatement,visualLines,classify,duplicate,validDate};
 function mount(){
  const anchor=document.getElementById('editNotice');if(!anchor||document.getElementById('cardImageImport'))return;
- anchor.insertAdjacentHTML('afterend', '<details class="card collapsible" id="cardImageImport" style="margin:0 0 12px;background:#fff7f7"><summary style="font-weight:700;cursor:pointer">💳 カード明細（スクリーンショット）</summary><p class="sub">カードの利用明細画面を画像で選択し、支出をまとめて登録します。画像は端末内で読み取り、外部へ送信しません。</p><div class="grid" style="margin-bottom:8px"><div class="field"><label for="ciYear">年（画像に年がない場合）</label><input id="ciYear" type="number" min="1900" max="9999"></div><div class="field"><label for="ciPayment">支払い方法</label><select id="ciPayment"></select></div><div class="field"><label for="ciWho">誰用</label><select id="ciWho"></select></div></div><label for="ciFiles">スクリーンショット（1回5枚まで）</label><input type="file" id="ciFiles" accept="image/*" multiple style="margin:8px 0;max-width:100%"><button type="button" id="ciRead" class="secondary" style="width:100%">明細を読み取る</button><p id="ciStatus" class="sub" role="status" aria-live="polite"></p><div id="ciReview" hidden><p class="sub">選択した明細だけ保存します。読み取り間違い・用途・分類を確認してください。返金・取消・合計行は登録しないでください。</p><button type="button" class="secondary" id="ciApply" style="width:100%">上の支払い方法・誰用を全候補に適用</button><div id="ciRows"></div><button type="button" class="secondary" id="ciManual" style="width:100%;margin:6px 0">＋ 明細を手入力で追加</button><button type="button" id="ciSave" style="width:100%">選択した明細を一括保存</button><details style="margin-top:8px"><summary class="sub">読み取った元の文字（確認用）</summary><pre id="ciRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details><button type="button" class="secondary" id="ciClear" style="width:100%;margin-top:8px">読み取り結果をクリア</button></div></details>');
+ anchor.insertAdjacentHTML('afterend', '<details class="card collapsible" id="cardImageImport" style="margin:0 0 12px;background:#fff7f7"><summary style="font-weight:700;cursor:pointer">💳 カード明細（スクリーンショット）</summary><p class="sub">カードの利用明細画面を画像で選択し、支出をまとめて登録します。画像は端末内で読み取り、外部へ送信しません。</p><div class="grid" style="margin-bottom:8px"><div class="field"><label for="ciYear">年（画像に年がない場合）</label><input id="ciYear" type="number" min="1900" max="9999"></div><div class="field"><label for="ciPayment">支払い方法</label><select id="ciPayment"></select></div><div class="field"><label for="ciWho">誰用</label><select id="ciWho"></select></div></div><label for="ciFiles">スクリーンショット（1回5枚まで）</label><input type="file" id="ciFiles" accept="image/*" multiple style="margin:8px 0;max-width:100%"><button type="button" id="ciRead" class="secondary" style="width:100%">明細を読み取る</button><p id="ciStatus" class="sub" role="status" aria-live="polite"></p><div id="ciReview" hidden><p class="sub">選択した明細だけ保存します。画像上の同じ行で店舗と金額を対応付けます。対応が不明な明細は未選択です。元の文字と照合してから選択してください。返金・取消・合計行は登録しないでください。</p><button type="button" class="secondary" id="ciApply" style="width:100%">上の支払い方法・誰用を全候補に適用</button><div id="ciRows"></div><button type="button" class="secondary" id="ciManual" style="width:100%;margin:6px 0">＋ 明細を手入力で追加</button><button type="button" id="ciSave" style="width:100%">選択した明細を一括保存</button><details style="margin-top:8px"><summary class="sub">読み取った元の文字（確認用）</summary><pre id="ciRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details><button type="button" class="secondary" id="ciClear" style="width:100%;margin-top:8px">読み取り結果をクリア</button></div></details>');
  const root=document.getElementById('cardImageImport'),$=id=>root.querySelector('#'+id),db=()=>window.db||{};
  let rows=[],raw='',busy=false;
  const opts=(arr,value)=>'<option value="">選択してください</option>'+[...new Set(arr||[])].map(v=>'<option value="'+esc(v)+'"'+(v===value?' selected':'')+'>'+esc(v)+'</option>').join('');
@@ -70,7 +102,7 @@ function mount(){
  function status(s){$('ciStatus').textContent=s;}
  function field(label,k,v,type='text',arr){return '<label style="display:block;font-size:13px;margin:5px 0">'+label+(arr?'<select data-k="'+k+'">'+opts(arr,v)+'</select>':'<input data-k="'+k+'" type="'+type+'" value="'+esc(v)+'"'+(type==='number'?' min="1" max="999999999" step="1"':'')+(k==='detail'?' maxlength="200"':'')+'>')+'</label>';}
  function warnings(){const records=db().records||[];let n=0;rows.forEach((r,i)=>{const dup=duplicate(r,records)||rows.some((q,j)=>j!==i&&q.checked&&q.date===r.date&&q.payment&&q.payment===r.payment&&Number(q.amount)===Number(r.amount)&&r.amount);const el=$('ciRows').querySelector('[data-warn="'+i+'"]');if(el)el.textContent=[r.flag,r.reason,dup?'⚠ 重複の可能性あり':''].filter(Boolean).join(' ／ ');if(r.checked)n++;});$('ciSave').textContent='選択した '+n+' 件を一括保存';$('ciSave').disabled=busy||!n;}
- function render(){const d=db();$('ciRows').innerHTML=rows.map((r,i)=>'<div class="card" data-i="'+i+'" style="margin:8px 0;padding:12px;background:#fff"><label style="display:flex;align-items:center;gap:8px;font-weight:700"><input type="checkbox" data-k="checked" '+(r.checked?'checked':'')+' style="width:20px;height:20px">登録する明細 '+(i+1)+'</label><div class="grid">'+field('利用日','date',r.date,'date')+field('金額（円）','amount',r.amount,'number')+'</div>'+field('店舗・詳細','detail',r.detail)+'<div class="grid">'+field('用途','purpose',r.purpose,'text',d.purposes)+field('分類','classification',r.classification,'text',d.classes)+field('支払い方法','payment',r.payment,'text',d.payments)+field('誰用','who',r.who,'text',d.who)+'</div><p class="sub" data-warn="'+i+'" style="color:#9a4d32"></p><button type="button" class="secondary" data-remove="'+i+'">候補から除外</button></div>').join('');$('ciRaw').textContent=raw;warnings();}
+ function render(){const d=db();$('ciRows').innerHTML=rows.map((r,i)=>'<div class="card" data-i="'+i+'" style="margin:8px 0;padding:12px;background:#fff"><label style="display:flex;align-items:center;gap:8px;font-weight:700"><input type="checkbox" data-k="checked" '+(r.checked?'checked':'')+' style="width:20px;height:20px">登録する明細 '+(i+1)+'</label><div class="grid">'+field('利用日','date',r.date,'date')+field('金額（円）','amount',r.amount,'number')+'</div>'+field('店舗・詳細','detail',r.detail)+'<div class="grid">'+field('用途','purpose',r.purpose,'text',d.purposes)+field('分類','classification',r.classification,'text',d.classes)+field('支払い方法','payment',r.payment,'text',d.payments)+field('誰用','who',r.who,'text',d.who)+'</div>'+(r.source?'<p class="sub" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">元の行：'+esc(r.source)+'</p>':'')+'<p class="sub" data-warn="'+i+'" style="color:#9a4d32"></p><button type="button" class="secondary" data-remove="'+i+'">候補から除外</button></div>').join('');$('ciRaw').textContent=raw;warnings();}
  $('ciRows').addEventListener('input',e=>{const t=e.target,r=rows[Number(t.closest('[data-i]')?.dataset.i)],k=t.dataset.k;if(!r||!k)return;r[k]=k==='checked'?t.checked:k==='amount'?(t.value===''?'':Number(t.value)):t.value;warnings();});
  $('ciRows').addEventListener('click',e=>{const t=e.target.closest('[data-remove]');if(t){rows.splice(Number(t.dataset.remove),1);render();}});
  $('ciApply').onclick=()=>{rows.forEach(r=>{if($('ciPayment').value)r.payment=$('ciPayment').value;if($('ciWho').value)r.who=$('ciWho').value;});render();};
@@ -89,7 +121,7 @@ function mount(){
  status('文字読み取りを準備しています…');
  worker=await Tesseract.createWorker('jpn+eng',1,{logger:m=>{if(m.status==='recognizing text')status('文字を読み取り中 '+Math.round(m.progress*100)+'%');}});
  for(let i=0;i<files.length;i++){
- try{status((i+1)+'/'+files.length+'枚目を読み取り中…');const canvas=await prepareReceiptPhoto(files[i]);const result=await worker.recognize(canvas);const text=result.data.text||'';raw=(raw+'\n--- 画像 '+(i+1)+' ---\n'+text).slice(0,100000);for(const c of parseStatement(text,year)){if(rows.length>=250)break;const r={...c,...classify(c.detail,c.amount,db()),payment:$('ciPayment').value,who:$('ciWho').value};r.checked=!!(r.date&&r.amount&&r.detail&&!duplicate(r,db().records)&&!rows.some(q=>q.date===r.date&&q.amount===r.amount&&q.payment===r.payment));rows.push(r);added++;}}
+ try{status((i+1)+'/'+files.length+'枚目を読み取り中…');const canvas=await prepareReceiptPhoto(files[i]);const result=await worker.recognize(canvas);const text=result.data.text||'';raw=(raw+'\n--- 画像 '+(i+1)+' ---\n'+text).slice(0,100000);for(const c of parseStatement(result.data,year)){if(rows.length>=250)break;const r={...c,...classify(c.detail,c.amount,db()),payment:$('ciPayment').value,who:$('ciWho').value};r.checked=!!(r.date&&r.amount&&r.detail&&!r.flag&&!duplicate(r,db().records)&&!rows.some(q=>q.date===r.date&&q.amount===r.amount&&q.payment===r.payment));rows.push(r);added++;}}
  catch(e){failed++;}
  }
  status(added+'件の候補を読み取りました。'+(failed?failed+'枚は読み取れませんでした。':'')+' 内容を確認してください。'+(!added?' 下の元の文字を確認し、手入力もできます。':''));

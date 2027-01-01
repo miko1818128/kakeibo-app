@@ -27,7 +27,7 @@ function decorate(){
    const status=$(id);const card=status?.closest('.card');
    if(card)hide(card);
  }
- const legacy=$('syncCard');if(legacy){const details=legacy.querySelector('details');if(details&&!$('hubLegacyReview')){details.id='hubLegacyReview';details.style.marginTop='14px';$('googleSyncHub')?.append(details)}hide(legacy)}
+ const legacy=$('syncCard');if(legacy)hide(legacy);
  for(const [key,id] of Object.entries({expense:'syncStatus',salary:'salaryStatus',savings:'savingSyncStatus'})){const e=$(id);if(e)report(key,e.textContent)}
  refresh()
 }

@@ -19,14 +19,14 @@ settings.prepend(card);let id='';try{id=localStorage.getItem(CLIENT)||''}catch(_
 }
 function open(){window.show?.('settings');requestAnimationFrame(()=>{$('googleSyncHub')?.scrollIntoView({block:'start'})})}
 function hide(el){if(el){el.hidden=true;el.style.display='none'}}
-function shortcut(statusId,ids,extra=[]){const status=$(statusId);if(!status)return;for(const i of ids)hide($(i));for(const e of extra)hide(e);if(status.parentElement.querySelector('[data-hub-shortcut]'))return;const b=document.createElement('button');b.type='button';b.className='secondary';b.dataset.hubShortcut='1';b.textContent='Google同期の設定へ';b.onclick=open;status.insertAdjacentElement('afterend',b)}
 function decorate(){
  window.kakeiboExpenseAuth?.mount();
- const sc=$('salaryClient')?.closest('.field'),shelp=sc?.nextElementSibling,buttons=$('salaryConnect')?.parentElement;
- shortcut('salaryStatus',['salaryConnect','salarySync','salaryDisconnect'],[sc,shelp?.tagName==='P'?shelp:null,buttons]);
- const sv=$('savingClient')?.closest('.field'),svButtons=$('savingSyncNow')?.parentElement;
- shortcut('savingSyncStatus',['savingSyncNow','savingDisconnect'],[sv,svButtons]);
- shortcut('expenseInlineStatus',['expenseInlineConnect','expenseInlineSync'],[$('expenseInlineConnect')?.parentElement]);
+ // Keep the status elements for existing sync handlers, but never show
+ // per-tab connection panels. All controls and results live in Settings.
+ for(const id of ['salaryStatus','savingSyncStatus','expenseInlineStatus']){
+   const status=$(id);const card=status?.closest('.card');
+   if(card)hide(card);
+ }
  const legacy=$('syncCard');if(legacy){const details=legacy.querySelector('details');if(details&&!$('hubLegacyReview')){details.id='hubLegacyReview';details.style.marginTop='14px';$('googleSyncHub')?.append(details)}hide(legacy)}
  for(const [key,id] of Object.entries({expense:'syncStatus',salary:'salaryStatus',savings:'savingSyncStatus'})){const e=$(id);if(e)report(key,e.textContent)}
  refresh()

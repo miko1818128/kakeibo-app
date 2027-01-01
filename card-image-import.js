@@ -103,10 +103,47 @@ function matchCandidates(r,records){
  }).filter(Boolean).sort((a,b)=>b.score-a.score);
 }
 const duplicate=(r,records)=>matchCandidates(r,records).length>0;
-window.kakeiboCardImport={parseStatement,visualLines,classify,duplicate,matchCandidates,validDate};
+// ChatGPT Plus workflow: parse locally copied structured output, never invoke a paid API.
+function parseChatRows(raw,db,defaults={}){
+ let text=String(raw??'').trim();if(!text)throw Error('ChatGPTの読み取り結果を貼り付けてください。');
+ if(text.length>300000)throw Error('貼り付けるデータが大きすぎます。250件以下に分けてください。');
+ const fenced=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(text);if(fenced)text=fenced[1];
+ let parsed;try{parsed=JSON.parse(text)}catch(_){throw Error('JSONの形式を確認してください。「ChatGPTへの依頼文をコピー」で作成した結果を、先頭から末尾まで貼り付けてください。');}
+ const items=Array.isArray(parsed)?parsed:parsed?.rows;
+ if(!Array.isArray(items)||!items.length||items.length>250)throw Error('読み取り結果は1〜250件にしてください。');
+ const allowed=(arr,v)=>Array.isArray(arr)?arr.find(x=>norm(x)===norm(v)&&norm(v))||'':'';
+ const txt=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
+ return items.map((item,i)=>{
+  if(!item||typeof item!=='object'||Array.isArray(item))throw Error((i+1)+'件目の形式が正しくありません。');
+  let date=txt(item.date,30).replaceAll('/','-'),m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(date);if(m)date=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');if(!validDate(date))date='';
+  let amount=item.amount,rawAmount=norm(amount).replace(/^[¥￥]\s*/,'').replace(/\s*円$/,'');
+  if(typeof amount==='string'&&/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(rawAmount))amount=Number(rawAmount.replaceAll(',',''));
+  if(!Number.isSafeInteger(amount)||amount<=0||amount>999999999)amount='';
+  let detail=txt(item.detail??item.merchant,200).replace(/[<>]/g,ch=>ch==='<'?'＜':'＞');
+  // Unknown and negative amounts remain empty for review; never silently take absolute values.
+  const auto=classify(detail,amount,db);
+  const purpose=allowed(db.purposes,item.purpose)||auto.purpose, classification=allowed(db.classes,item.classification)||auto.classification;
+  const payment=allowed(db.payments,item.payment)||allowed(db.payments,defaults.payment),who=allowed(db.who,item.who)||allowed(db.who,defaults.who);
+  const incomplete=!date||!amount||!detail||item.uncertain!==false;
+  const flag=[incomplete?'AIの読み取り内容を要確認':'',txt(item.note,120)].filter(Boolean).join(' ／ ');
+  return {date,amount,detail,purpose,classification,payment,who,checked:false,flag,reason:'ChatGPTの読み取り結果・元画像を確認',source:[date,detail,amount?Number(amount).toLocaleString('ja-JP')+'円':'金額未確認'].filter(Boolean).join(' ｜ '),origin:'chatgpt'};
+ });
+}
+function reconcileChatRows(ai,ocr){
+ const used=new Set(),prior=ocr.filter(r=>r.origin==='ocr');
+ const out=ai.map(r=>{
+  const key=merchantKey(r.detail);
+  const matches=prior.map((p,i)=>({p,i})).filter(({p,i})=>!used.has(i)&&r.date&&p.date===r.date&&r.amount&&Number(p.amount)===r.amount&&key&&merchantKey(p.detail)===key);
+  if(matches.length===1){const {p,i}=matches[0];used.add(i);return {...r,reason:'ChatGPT・OCRの店舗／日付／金額が一致',source:r.source+'\nOCR：'+(p.source||p.detail)};}
+  return {...r,flag:[r.flag,'OCRと対応を確認できません'].filter(Boolean).join(' ／ '),reason:'ChatGPT結果・元画像で照合'};
+ });
+ for(let i=0;i<prior.length;i++)if(!used.has(i)){const p=prior[i];out.push({...p,checked:false,flag:[p.flag,'OCRのみ・ChatGPTと一致しないため要確認'].filter(Boolean).join(' ／ ')});}
+ return out;
+}
+window.kakeiboCardImport={parseStatement,visualLines,classify,duplicate,matchCandidates,validDate,parseChatRows,reconcileChatRows};
 function mount(){
  const anchor=document.getElementById('editNotice');if(!anchor||document.getElementById('cardImageImport'))return;
- anchor.insertAdjacentHTML('afterend', '<details class="card collapsible" id="cardImageImport" style="margin:0 0 12px;background:#fff7f7"><summary style="font-weight:700;cursor:pointer">💳 カード明細（スクリーンショット）</summary><p class="sub">カードの利用明細画面を画像で選択し、支出をまとめて登録します。画像は端末内で読み取り、外部へ送信しません。</p><div class="grid" style="margin-bottom:8px"><div class="field"><label for="ciYear">年（画像に年がない場合）</label><input id="ciYear" type="number" min="1900" max="9999"></div><div class="field"><label for="ciPayment">支払い方法</label><select id="ciPayment"></select></div><div class="field"><label for="ciWho">誰用</label><select id="ciWho"></select></div></div><label for="ciFiles">スクリーンショット（1回5枚まで）</label><input type="file" id="ciFiles" accept="image/*" multiple style="margin:8px 0;max-width:100%"><button type="button" id="ciRead" class="secondary" style="width:100%">明細を読み取る</button><p id="ciStatus" class="sub" role="status" aria-live="polite"></p><div id="ciReview" hidden><p class="sub">選択した明細だけ保存します。画像上の同じ行で店舗と金額を対応付けます。対応が不明な明細は未選択です。元の文字と照合してから選択してください。返金・取消・合計行は登録しないでください。</p><button type="button" class="secondary" id="ciApply" style="width:100%">上の支払い方法・誰用を全候補に適用</button><p class="sub" id="ciMatchSummary" role="status"></p><div id="ciRows"></div><button type="button" class="secondary" id="ciManual" style="width:100%;margin:6px 0">＋ 明細を手入力で追加</button><button type="button" id="ciSave" style="width:100%">選択した明細を一括保存</button><details style="margin-top:8px"><summary class="sub">読み取った元の文字（確認用）</summary><pre id="ciRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details><button type="button" class="secondary" id="ciClear" style="width:100%;margin-top:8px">読み取り結果をクリア</button></div></details>');
+ anchor.insertAdjacentHTML('afterend', '<details class="card collapsible" id="cardImageImport" style="margin:0 0 12px;background:#fff7f7"><summary style="font-weight:700;cursor:pointer">💳 カード明細（スクリーンショット）</summary><p class="sub">カードの利用明細画面を画像で選択し、支出をまとめて登録します。画像は端末内で読み取り、外部へ送信しません。</p><div class="grid" style="margin-bottom:8px"><div class="field"><label for="ciYear">年（画像に年がない場合）</label><input id="ciYear" type="number" min="1900" max="9999"></div><div class="field"><label for="ciPayment">支払い方法</label><select id="ciPayment"></select></div><div class="field"><label for="ciWho">誰用</label><select id="ciWho"></select></div></div><details id="ciPlus" style="margin:8px 0 14px;padding:12px;border:1px solid #e4d4d0;border-radius:12px;background:#fff"><summary style="font-weight:700;cursor:pointer">✨ ChatGPT読み取り結果を一括登録（追加料金なし）</summary><p class="sub">ChatGPTにカード明細やレシート画像を送信し、下の依頼文で整理したJSONをコピーして貼り付けてください。カード番号・口座番号などは画像で隠してください。アプリから有料APIを呼び出すことはありません。</p><button type="button" id="ciCopyPrompt" class="secondary" style="width:100%">ChatGPTへの依頼文をコピー</button><textarea id="ciPrompt" readonly aria-label="ChatGPTへの依頼文" hidden style="width:100%;min-height:100px;margin-top:8px"></textarea><div class="field" style="margin-top:10px"><label for="ciPlusText">ChatGPTの読み取り結果（JSON）</label><textarea id="ciPlusText" rows="5" style="width:100%" placeholder="ChatGPTの結果をここに貼り付け"></textarea></div><label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ciCompare" style="width:20px;height:20px">現在のOCR候補と照合（同じ画像の場合のみ）</label><button type="button" id="ciPlusImport" style="width:100%">貼り付けた明細を確認する</button><p id="ciPlusStatus" class="sub" role="status" aria-live="polite"></p></details><p class="sub" style="margin:8px 0">通常のOCR（端末内で処理・無料）</p><label for="ciFiles">スクリーンショット（1回5枚まで）</label><input type="file" id="ciFiles" accept="image/*" multiple style="margin:8px 0;max-width:100%"><button type="button" id="ciRead" class="secondary" style="width:100%">明細を読み取る</button><p id="ciStatus" class="sub" role="status" aria-live="polite"></p><div id="ciReview" hidden><p class="sub">選択した明細だけ保存します。画像上の同じ行で店舗と金額を対応付けます。対応が不明な明細やChatGPTからの取り込みは未選択です。元画像と照合してから選択してください。返金・取消・合計行は登録しないでください。</p><button type="button" class="secondary" id="ciApply" style="width:100%">上の支払い方法・誰用を全候補に適用</button><p class="sub" id="ciMatchSummary" role="status"></p><div class="row" style="flex-wrap:wrap;gap:6px;margin:8px 0"><button type="button" class="secondary" id="ciSelectComplete">確認済みの正常候補をまとめて選択</button><button type="button" class="secondary" id="ciSelectNone">選択をすべて解除</button></div><div id="ciRows"></div><button type="button" class="secondary" id="ciManual" style="width:100%;margin:6px 0">＋ 明細を手入力で追加</button><button type="button" id="ciSave" style="width:100%">選択した明細を一括保存</button><details style="margin-top:8px"><summary class="sub">読み取った元の文字（確認用）</summary><pre id="ciRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details><button type="button" class="secondary" id="ciClear" style="width:100%;margin-top:8px">読み取り結果をクリア</button></div></details>');
  const root=document.getElementById('cardImageImport'),$=id=>root.querySelector('#'+id),db=()=>window.db||{};
  let rows=[],raw='',busy=false;
  const opts=(arr,value)=>'<option value="">選択してください</option>'+[...new Set(arr||[])].map(v=>'<option value="'+esc(v)+'"'+(v===value?' selected':'')+'>'+esc(v)+'</option>').join('');
@@ -128,6 +165,40 @@ function mount(){
  $('ciApply').onclick=()=>{rows.forEach(r=>{if($('ciPayment').value)r.payment=$('ciPayment').value;if($('ciWho').value)r.who=$('ciWho').value;if(duplicate(r,db().records))r.checked=false;});render();};
  $('ciManual').onclick=()=>{if(rows.length>=250)return status('候補は250件までです。');rows.push({date:'',amount:'',detail:'',purpose:'',classification:'',payment:$('ciPayment').value,who:$('ciWho').value,checked:true});render();};
  $('ciClear').onclick=()=>{if(busy)return;rows=[];raw='';render();$('ciReview').hidden=true;status('読み取り結果を消去しました。');};
+ function plusStatus(s){$('ciPlusStatus').textContent=s;}
+ function promptText(){
+  const d=db(),yr=$('ciYear').value;
+  return '添付されたカード利用明細・レシートの画像を家計簿用に読み取ってください。画像を目で確認し、同一取引行の利用日・店舗・実際の税込支払額（円）を対応付け、画面の順に全件出してください。レシートは購入日、店舗、支払合計を1件にしてください。カードの請求総額・残高・ポイント・取消・返金は除外し、読めない情報はnull、少しでも不明ならuncertainをtrueとしてください。年が写っていない場合に限り'+yr+'年を使い、月日を推測しないこと。用途は '+(d.purposes||[]).join('／')+'、分類は '+(d.classes||[]).join('／')+' から適切なものを選び、不明ならnull。個人情報やカード番号は出力しないでください。次の形のJSONだけを1つのコードブロックに出力してください。金額は数値、日付はYYYY-MM-DD。例は形式であり実データではありません：\n'+JSON.stringify({version:1,rows:[{date:'YYYY-MM-DD',detail:'店舗名',amount:1234,purpose:'用途',classification:'分類',uncertain:false,note:''}]},null,2);
+ }
+ $('ciCopyPrompt').onclick=async()=>{
+  const prompt=promptText();$('ciPrompt').hidden=false;$('ciPrompt').value=prompt;
+  try{await navigator.clipboard.writeText(prompt);plusStatus('依頼文をコピーしました。ChatGPTに画像と一緒に貼り付けてください。');}
+  catch(e){$('ciPrompt').focus();$('ciPrompt').select();plusStatus('依頼文を表示しました。手動でコピーしてください。');}
+ };
+ $('ciPlusImport').onclick=()=>{
+  if(busy)return plusStatus('通常OCRの処理が終わってから取り込んでください。');
+  if(!$('ciPayment').value||!$('ciWho').value)return plusStatus('上の支払い方法と誰用を選んでください。');
+  let next;try{next=parseChatRows($('ciPlusText').value,db(),{payment:$('ciPayment').value,who:$('ciWho').value});}catch(e){return plusStatus(e.message);}
+  const count=next.length,compare=$('ciCompare').checked;
+  if(compare){
+   const ocr=rows.filter(r=>r.origin==='ocr');if(!ocr.length)return plusStatus('比較するOCR候補がありません。チェックを外すか、同じ画像を通常OCRで読み取ってください。');
+   next=reconcileChatRows(next,ocr);
+   // Keep unrelated (non-OCR) candidates; the user explicitly selected comparison.
+   const rest=rows.filter(r=>r.origin!=='ocr');if(rest.length+next.length>250)return plusStatus('候補が250件を超えます。先に不要な候補を除外してください。');
+   if(!confirm('同じ画像のOCR候補をChatGPT結果と照合して、新しい確認候補に置き換えます。保存済み支出は変更しません。よろしいですか？'))return;
+   rows=[...rest,...next];
+  }else{
+   if(rows.length+next.length>250)return plusStatus('候補が250件を超えます。先に不要な候補を除外してください。');
+   if(rows.length&&!confirm('現在の未保存候補にChatGPT結果を追加しますか？'))return;
+   rows.push(...next);
+  }
+  $('ciPlusText').value='';$('ciReview').hidden=false;render();plusStatus(count+'件を読み込みました。元画像と照合し、保存する候補を選択してください。');status('ChatGPT結果を取り込みました。まだ保存していません。');$('ciReview').scrollIntoView({block:'start',behavior:'smooth'});
+ };
+ $('ciSelectComplete').onclick=()=>{
+  if(busy)return;const d=db();
+  rows.forEach((r,i)=>{r.checked=!!(validDate(r.date)&&Number.isSafeInteger(r.amount)&&r.amount>0&&r.detail.trim()&&!r.flag&&d.purposes?.includes(r.purpose)&&d.classes?.includes(r.classification)&&d.payments?.includes(r.payment)&&d.who?.includes(r.who)&&!duplicate(r,d.records)&&!rows.some((q,j)=>i!==j&&q.date===r.date&&Number(q.amount)===r.amount&&q.payment===r.payment));});render();status('不明・重複候補を除外して選択しました。保存前に必ず元画像と確認してください。');
+ };
+ $('ciSelectNone').onclick=()=>{if(!busy){rows.forEach(r=>r.checked=false);render();}};
  $('ciRead').onclick=async()=>{
  if(busy)return;const files=[...$('ciFiles').files],year=Number($('ciYear').value);
  if(!files.length)return status('画像を選んでください。');
@@ -141,7 +212,7 @@ function mount(){
  status('文字読み取りを準備しています…');
  worker=await Tesseract.createWorker('jpn+eng',1,{logger:m=>{if(m.status==='recognizing text')status('文字を読み取り中 '+Math.round(m.progress*100)+'%');}});
  for(let i=0;i<files.length;i++){
- try{status((i+1)+'/'+files.length+'枚目を読み取り中…');const canvas=await prepareReceiptPhoto(files[i]);const result=await worker.recognize(canvas);const text=result.data.text||'';raw=(raw+'\n--- 画像 '+(i+1)+' ---\n'+text).slice(0,100000);for(const c of parseStatement(result.data,year)){if(rows.length>=250)break;const r={...c,...classify(c.detail,c.amount,db()),payment:$('ciPayment').value,who:$('ciWho').value};r.checked=!!(r.date&&r.amount&&r.detail&&!r.flag&&!duplicate(r,db().records)&&!rows.some(q=>q.date===r.date&&q.amount===r.amount&&q.payment===r.payment));rows.push(r);added++;}}
+ try{status((i+1)+'/'+files.length+'枚目を読み取り中…');const canvas=await prepareReceiptPhoto(files[i]);const result=await worker.recognize(canvas);const text=result.data.text||'';raw=(raw+'\n--- 画像 '+(i+1)+' ---\n'+text).slice(0,100000);for(const c of parseStatement(result.data,year)){if(rows.length>=250)break;const r={...c,...classify(c.detail,c.amount,db()),origin:'ocr',payment:$('ciPayment').value,who:$('ciWho').value};r.checked=!!(r.date&&r.amount&&r.detail&&!r.flag&&!duplicate(r,db().records)&&!rows.some(q=>q.date===r.date&&q.amount===r.amount&&q.payment===r.payment));rows.push(r);added++;}}
  catch(e){failed++;}
  }
  status(added+'件の候補を読み取りました。'+(failed?failed+'枚は読み取れませんでした。':'')+' 内容を確認してください。'+(!added?' 下の元の文字を確認し、手入力もできます。':''));

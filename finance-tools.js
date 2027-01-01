@@ -6,7 +6,7 @@ const monthOK=v=>typeof v==='string'&&/^(19\d{2}|[2-9]\d{3})-(0[1-9]|1[0-2])$/.t
 const amountOK=v=>Number.isSafeInteger(v)&&v>=0&&v<=999999999;
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
 const budgetId=(month,purpose)=>'budget:'+month+':'+encodeURIComponent(purpose);
-const valid=r=>!!r&&str(r.id)&&Number.isSafeInteger(r.updatedAt)&&r.updatedAt>0&&(r.kind==='budget'||r.kind==='rule')&&(r.deleted===true||(r.kind==='budget'?monthOK(r.month)&&str(r.purpose)&&r.purpose.length>0&&r.id===budgetId(r.month,r.purpose)&&amountOK(r.amount):r.id.startsWith('rule:')&&monthOK(r.start)&&(!r.end||(monthOK(r.end)&&r.end>=r.start))&&Number.isInteger(r.day)&&r.day>=1&&r.day<=31&&amountOK(r.amount)&&r.amount>0&&['purpose','payment','who','classification','detail'].every(k=>str(r[k]))&&!!r.purpose&&!!r.payment&&!!r.who&&typeof r.active==='boolean'));
+const valid=r=>!!r&&str(r.id)&&Number.isSafeInteger(r.updatedAt)&&r.updatedAt>0&&(r.kind==='budget'||r.kind==='rule'||r.kind==='card')&&(r.deleted===true||(r.kind==='card'?r.id==='card:'+encodeURIComponent(r.payment)&&str(r.payment)&&!!r.payment&&Number.isInteger(r.closeDay)&&r.closeDay>=1&&r.closeDay<=31&&Number.isInteger(r.payDay)&&r.payDay>=1&&r.payDay<=31&&[0,1,2].includes(r.offset)&&(r.offset!==0||r.payDay>=r.closeDay):r.kind==='budget'?monthOK(r.month)&&str(r.purpose)&&r.purpose.length>0&&r.id===budgetId(r.month,r.purpose)&&amountOK(r.amount):r.id.startsWith('rule:')&&monthOK(r.start)&&(!r.end||(monthOK(r.end)&&r.end>=r.start))&&Number.isInteger(r.day)&&r.day>=1&&r.day<=31&&amountOK(r.amount)&&r.amount>0&&['purpose','payment','who','classification','detail'].every(k=>str(r[k]))&&!!r.purpose&&!!r.payment&&!!r.who&&typeof r.active==='boolean'));
 const newer=(r,o)=>!o||r.updatedAt>o.updatedAt||(r.updatedAt===o.updatedAt&&r.deleted&&!o.deleted);
 function map(rows){const m=new Map();for(const r of Array.isArray(rows)?rows:[])if(valid(r)&&newer(r,m.get(r.id)))m.set(r.id,r);return m}
 const local=()=>[...map(db().financeV1).values()];
@@ -84,6 +84,6 @@ function ruleAction(e){const b=e.target.closest('button[data-rule]');if(!b)retur
  if(act==='delete'&&!confirm('この固定費設定を削除しますか？ 登録済みの支出は残ります。'))return;
  if(act==='pause'&&r.active&&!confirm('今後の自動登録を停止しますか？'))return;
  try{upsert(act==='delete'?{...r,deleted:true}:{...r,active:!r.active,start:r.active?r.start:(r.start>today().slice(0,7)?r.start:today().slice(0,7))});if(editingRule===r.id)resetRule();render();$('fixedStatus').textContent=act==='delete'?'固定費設定を削除しました。':r.active?'自動登録を停止しました。':'自動登録を今月以降から再開しました。Google同期時に対象月を確認します。';requestSync()}catch(e){$('fixedStatus').textContent='変更できません：'+e.message}}
-window.kakeiboFinance={valid,local,merge,materialize,render};window.kakeiboFinanceRender=render;
+window.kakeiboFinance={valid,local,merge,upsert,materialize,render};window.kakeiboFinanceRender=render;
 mount();render();window.addEventListener('storage',e=>{if(e.key==='kakeiboSalaryV1')render()});
 })();

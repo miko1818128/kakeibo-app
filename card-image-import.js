@@ -143,28 +143,39 @@ function reconcileChatRows(ai,ocr){
 window.kakeiboCardImport={parseStatement,visualLines,classify,duplicate,matchCandidates,validDate,parseChatRows,reconcileChatRows};
 function mount(){
  const anchor=document.getElementById('editNotice');if(!anchor||document.getElementById('cardImageImport'))return;
- anchor.insertAdjacentHTML('afterend', '<details class="card collapsible" id="cardImageImport" style="margin:0 0 12px;background:#fff7f7"><summary style="font-weight:700;cursor:pointer">💳 カード明細（スクリーンショット）</summary><p class="sub">カードの利用明細画面を画像で選択し、支出をまとめて登録します。画像は端末内で読み取り、外部へ送信しません。</p><div class="grid" style="margin-bottom:8px"><div class="field"><label for="ciYear">年（画像に年がない場合）</label><input id="ciYear" type="number" min="1900" max="9999"></div><div class="field"><label for="ciPayment">支払い方法</label><select id="ciPayment"></select></div><div class="field"><label for="ciWho">誰用</label><select id="ciWho"></select></div></div><details id="ciPlus" style="margin:8px 0 14px;padding:12px;border:1px solid #e4d4d0;border-radius:12px;background:#fff"><summary style="font-weight:700;cursor:pointer">✨ ChatGPT読み取り結果を一括登録（追加料金なし）</summary><p class="sub">ChatGPTにカード明細やレシート画像を送信し、下の依頼文で整理したJSONをコピーして貼り付けてください。カード番号・口座番号などは画像で隠してください。アプリから有料APIを呼び出すことはありません。</p><button type="button" id="ciCopyPrompt" class="secondary" style="width:100%">ChatGPTへの依頼文をコピー</button><textarea id="ciPrompt" readonly aria-label="ChatGPTへの依頼文" hidden style="width:100%;min-height:100px;margin-top:8px"></textarea><div class="field" style="margin-top:10px"><label for="ciPlusText">ChatGPTの読み取り結果（JSON）</label><textarea id="ciPlusText" rows="5" style="width:100%" placeholder="ChatGPTの結果をここに貼り付け"></textarea></div><label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ciCompare" style="width:20px;height:20px">現在のOCR候補と照合（同じ画像の場合のみ）</label><button type="button" id="ciPlusImport" style="width:100%">貼り付けた明細を確認する</button><p id="ciPlusStatus" class="sub" role="status" aria-live="polite"></p></details><p class="sub" style="margin:8px 0">通常のOCR（端末内で処理・無料）</p><label for="ciFiles">スクリーンショット（1回5枚まで）</label><input type="file" id="ciFiles" accept="image/*" multiple style="margin:8px 0;max-width:100%"><button type="button" id="ciRead" class="secondary" style="width:100%">明細を読み取る</button><p id="ciStatus" class="sub" role="status" aria-live="polite"></p><div id="ciReview" hidden><p class="sub">選択した明細だけ保存します。画像上の同じ行で店舗と金額を対応付けます。対応が不明な明細やChatGPTからの取り込みは未選択です。元画像と照合してから選択してください。返金・取消・合計行は登録しないでください。</p><button type="button" class="secondary" id="ciApply" style="width:100%">上の支払い方法・誰用を全候補に適用</button><p class="sub" id="ciMatchSummary" role="status"></p><div class="row" style="flex-wrap:wrap;gap:6px;margin:8px 0"><button type="button" class="secondary" id="ciSelectComplete">確認済みの正常候補をまとめて選択</button><button type="button" class="secondary" id="ciSelectNone">選択をすべて解除</button></div><div id="ciRows"></div><button type="button" class="secondary" id="ciManual" style="width:100%;margin:6px 0">＋ 明細を手入力で追加</button><button type="button" id="ciSave" style="width:100%">選択した明細を一括保存</button><details style="margin-top:8px"><summary class="sub">読み取った元の文字（確認用）</summary><pre id="ciRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details><button type="button" class="secondary" id="ciClear" style="width:100%;margin-top:8px">読み取り結果をクリア</button></div></details>');
+ anchor.insertAdjacentHTML('afterend', '<details class="card collapsible" id="cardImageImport" style="margin:0 0 12px;background:#fff7f7"><summary style="font-weight:700;cursor:pointer">💳 カード明細（スクリーンショット）</summary><p class="sub">カードの利用明細画面を画像で選択し、支出をまとめて登録します。画像は端末内で読み取り、外部へ送信しません。</p><div class="grid" style="margin-bottom:8px"><div class="field"><label for="ciYear">年（画像に年がない場合）</label><input id="ciYear" type="number" min="1900" max="9999"></div><div class="field"><label for="ciPayment">支払い方法</label><select id="ciPayment"></select></div><div class="field"><label for="ciWho">誰用</label><select id="ciWho"></select></div></div><details id="ciPlus" style="margin:8px 0 14px;padding:12px;border:1px solid #e4d4d0;border-radius:12px;background:#fff"><summary style="font-weight:700;cursor:pointer">✨ ChatGPT読み取り結果を一括登録（追加料金なし）</summary><p class="sub">ChatGPTにカード明細やレシート画像を送信し、下の依頼文で整理したJSONをコピーして貼り付けてください。カード番号・口座番号などは画像で隠してください。アプリから有料APIを呼び出すことはありません。</p><button type="button" id="ciCopyPrompt" class="secondary" style="width:100%">ChatGPTへの依頼文をコピー</button><textarea id="ciPrompt" readonly aria-label="ChatGPTへの依頼文" hidden style="width:100%;min-height:100px;margin-top:8px"></textarea><div class="field" style="margin-top:10px"><label for="ciPlusText">ChatGPTの読み取り結果（JSON）</label><textarea id="ciPlusText" rows="5" style="width:100%" placeholder="ChatGPTの結果をここに貼り付け"></textarea></div><label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ciCompare" style="width:20px;height:20px">現在のOCR候補と照合（同じ画像の場合のみ）</label><button type="button" id="ciPlusImport" style="width:100%">貼り付けた明細を確認する</button><p id="ciPlusStatus" class="sub" role="status" aria-live="polite"></p></details><p class="sub" style="margin:8px 0">通常のOCR（端末内で処理・無料）</p><label for="ciFiles">スクリーンショット（1回5枚まで）</label><input type="file" id="ciFiles" accept="image/*" multiple style="margin:8px 0;max-width:100%"><button type="button" id="ciRead" class="secondary" style="width:100%">明細を読み取る</button><p id="ciStatus" class="sub" role="status" aria-live="polite"></p><div id="ciReview" hidden><p class="sub">選択した明細だけ保存します。画像上の同じ行で店舗と金額を対応付けます。入力済みの明細は自動選択します。不明点や重複候補は確認してから選択してください。返金・取消・合計行は登録しないでください。</p><button type="button" class="secondary" id="ciApply" style="width:100%">上の支払い方法・誰用を全候補に適用</button><p class="sub" id="ciMatchSummary" role="status"></p><div class="row" style="flex-wrap:wrap;gap:6px;margin:8px 0"><button type="button" class="secondary" id="ciSelectComplete">確認済みの正常候補をまとめて選択</button><button type="button" class="secondary" id="ciSelectNone">選択をすべて解除</button></div><div id="ciRows"></div><button type="button" class="secondary" id="ciManual" style="width:100%;margin:6px 0">＋ 明細を手入力で追加</button><button type="button" class="secondary" id="ciSelectBottom" style="width:100%;margin:6px 0">入力済みの明細をまとめて選択</button><p class="sub" id="ciSaveSummary" style="margin:8px 0"></p><button type="button" id="ciSave" style="width:100%">選択した明細を一括保存</button><p id="ciSaveStatus" role="status" aria-live="polite" style="font-weight:700;white-space:pre-wrap;margin:10px 0"></p><div id="ciConfirmPanel" hidden style="background:#f5eee6;border-radius:12px;padding:12px;margin:8px 0"><p id="ciConfirmText" style="white-space:pre-wrap"></p><div class="grid"><button type="button" class="secondary" id="ciCancelSave">戻る</button><button type="button" id="ciConfirmSave">登録する</button></div></div><details style="margin-top:8px"><summary class="sub">読み取った元の文字（確認用）</summary><pre id="ciRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details><button type="button" class="secondary" id="ciClear" style="width:100%;margin-top:8px">読み取り結果をクリア</button></div></details>');
  const root=document.getElementById('cardImageImport'),$=id=>root.querySelector('#'+id),db=()=>window.db||{};
- let rows=[],raw='',busy=false;
+ let rows=[],raw='',busy=false,pendingSignature='';
  const opts=(arr,value)=>'<option value="">選択してください</option>'+[...new Set(arr||[])].map(v=>'<option value="'+esc(v)+'"'+(v===value?' selected':'')+'>'+esc(v)+'</option>').join('');
  const selectors=()=>{for(const [id,k] of [['ciPayment','payments'],['ciWho','who']]){let v=$(id).value;$(id).innerHTML=opts(db()[k],v);}};
  $('ciYear').value=new Date().getFullYear();selectors();root.addEventListener('toggle',()=>{if(root.open)selectors()});
  function status(s){$('ciStatus').textContent=s;}
  function field(label,k,v,type='text',arr){return '<label style="display:block;font-size:13px;margin:5px 0">'+label+(arr?'<select data-k="'+k+'">'+opts(arr,v)+'</select>':'<input data-k="'+k+'" type="'+type+'" value="'+esc(v)+'"'+(type==='number'?' min="1" max="999999999" step="1"':'')+(k==='detail'?' maxlength="200"':'')+'>')+'</label>';}
- function warnings(){const records=db().records||[];let n=0,matched=0;rows.forEach((r,i)=>{
+ function missingFields(r,d=db()){
+  const missing=[];
+  if(!validDate(r.date))missing.push('利用日');
+  if(!Number.isSafeInteger(r.amount)||r.amount<=0||r.amount>999999999)missing.push('金額');
+  if(!String(r.detail||'').trim()||String(r.detail||'').length>200)missing.push('店舗・詳細');
+  for(const [k,list,label] of [['purpose','purposes','用途'],['classification','classes','分類'],['payment','payments','支払い方法'],['who','who','誰用']])if(!d[list]?.includes(r[k]))missing.push(label);
+  return missing;
+ }
+ function eligible(r,i,d=db()){return !missingFields(r,d).length&&!r.flag&&!duplicate(r,d.records)&&!rows.some((q,j)=>i!==j&&q.date===r.date&&Number(q.amount)===r.amount&&q.payment===r.payment);}
+ function saveStatus(message,error=false){$('ciSaveStatus').textContent=message;$('ciSaveStatus').style.color=error?'#a62d30':'#32664a';}
+ function closeConfirm(){pendingSignature='';$('ciConfirmPanel').hidden=true;}
+ function warnings(){closeConfirm();const d=db(),records=d.records||[];let n=0,matched=0,incomplete=0,selectedIncomplete=0;rows.forEach((r,i)=>{
  const matches=matchCandidates(r,records),batch=rows.some((q,j)=>j!==i&&q.checked&&q.date===r.date&&q.payment&&q.payment===r.payment&&Number(q.amount)===Number(r.amount)&&r.amount);
- const el=$('ciRows').querySelector('[data-warn="'+i+'"]');if(el)el.textContent=[r.flag,r.reason,matches.length?'⚠ 登録済みの支出と照合：'+matches.length+'件の候補':batch?'⚠ 画像内の重複候補':''].filter(Boolean).join(' ／ ');
+ const missing=missingFields(r,d);if(missing.length){incomplete++;if(r.checked)selectedIncomplete++;}const el=$('ciRows').querySelector('[data-warn="'+i+'"]');if(el){el.style.color=missing.length?'#a62d30':'#9a4d32';el.textContent=[missing.length?'未入力・要修正：'+missing.join('、'):'',r.flag,r.reason,matches.length?'⚠ 登録済みの支出と照合：'+matches.length+'件の候補':batch?'⚠ 画像内の重複候補':''].filter(Boolean).join(' ／ ');}
  const matchEl=$('ciRows').querySelector('[data-match="'+i+'"]');if(matchEl){matchEl.hidden=!matches.length;matchEl.textContent=matches.slice(0,3).map(m=>{const x=m.record;return m.reason+'：'+x.date+' '+(x.detail||'店舗未入力')+' ¥'+Number(x.amount).toLocaleString('ja-JP')+' ／ '+(x.who||'');}).join('\n')+(matches.length>3?'\nほか '+(matches.length-3)+'件':'');}
  const btn=$('ciRows').querySelector('[data-matched="'+i+'"]');if(btn)btn.hidden=!matches.length;
  if(matches.length)matched++;if(r.checked)n++;
- });$('ciMatchSummary').textContent='読み取り '+rows.length+'件 ／ 登録済み候補 '+matched+'件 ／ 保存選択 '+n+'件';$('ciSave').textContent='選択した '+n+' 件を一括保存';$('ciSave').disabled=busy||!n;
+ });$('ciMatchSummary').textContent='読み取り '+rows.length+'件 ／ 登録済み候補 '+matched+'件 ／ 保存選択 '+n+'件';$('ciSave').textContent='選択した '+n+' 件を一括保存';$('ciSave').disabled=busy;$('ciSaveSummary').textContent='選択 '+n+'件 ／ 未入力・要修正 '+incomplete+'件'+(selectedIncomplete?'（選択中 '+selectedIncomplete+'件）':'')+(n?'':' — 保存する明細を選択してください。');
  }
  function render(){const d=db();$('ciRows').innerHTML=rows.map((r,i)=>'<div class="card" data-i="'+i+'" style="margin:8px 0;padding:12px;background:#fff"><label style="display:flex;align-items:center;gap:8px;font-weight:700"><input type="checkbox" data-k="checked" '+(r.checked?'checked':'')+' style="width:20px;height:20px">登録する明細 '+(i+1)+'</label><div class="grid">'+field('利用日','date',r.date,'date')+field('金額（円）','amount',r.amount,'number')+'</div>'+field('店舗・詳細','detail',r.detail)+'<div class="grid">'+field('用途','purpose',r.purpose,'text',d.purposes)+field('分類','classification',r.classification,'text',d.classes)+field('支払い方法','payment',r.payment,'text',d.payments)+field('誰用','who',r.who,'text',d.who)+'</div>'+(r.source?'<p class="sub" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">元の行：'+esc(r.source)+'</p>':'')+'<p class="sub" data-warn="'+i+'" style="color:#9a4d32"></p><div class="sub" data-match="'+i+'" hidden style="padding:8px;background:#f5eee6;white-space:pre-wrap;border-radius:8px"></div><button type="button" class="secondary" data-matched="'+i+'" hidden style="margin:5px 0">登録済みとして除外</button><button type="button" class="secondary" data-remove="'+i+'">候補から除外</button></div>').join('');$('ciRaw').textContent=raw;warnings();}
- $('ciRows').addEventListener('input',e=>{const t=e.target,r=rows[Number(t.closest('[data-i]')?.dataset.i)],k=t.dataset.k;if(!r||!k)return;r[k]=k==='checked'?t.checked:k==='amount'?(t.value===''?'':Number(t.value)):t.value;if(k!=='checked'&&duplicate(r,db().records)){r.checked=false;t.closest('[data-i]').querySelector('[data-k="checked"]').checked=false;}warnings();});
+ $('ciRows').addEventListener('input',e=>{const t=e.target,r=rows[Number(t.closest('[data-i]')?.dataset.i)],k=t.dataset.k;if(!r||!k)return;saveStatus('');r[k]=k==='checked'?t.checked:k==='amount'?(t.value===''?'':Number(t.value)):t.value;if(k!=='checked'&&duplicate(r,db().records)){r.checked=false;t.closest('[data-i]').querySelector('[data-k="checked"]').checked=false;}warnings();});
  $('ciRows').addEventListener('click',e=>{const t=e.target.closest('[data-remove],[data-matched]');if(t){rows.splice(Number(t.dataset.remove??t.dataset.matched),1);render();}});
  $('ciApply').onclick=()=>{rows.forEach(r=>{if($('ciPayment').value)r.payment=$('ciPayment').value;if($('ciWho').value)r.who=$('ciWho').value;if(duplicate(r,db().records))r.checked=false;});render();};
  $('ciManual').onclick=()=>{if(rows.length>=250)return status('候補は250件までです。');rows.push({date:'',amount:'',detail:'',purpose:'',classification:'',payment:$('ciPayment').value,who:$('ciWho').value,checked:true});render();};
- $('ciClear').onclick=()=>{if(busy)return;rows=[];raw='';render();$('ciReview').hidden=true;status('読み取り結果を消去しました。');};
+ $('ciClear').onclick=()=>{if(busy)return;rows=[];raw='';render();saveStatus('');$('ciReview').hidden=true;status('読み取り結果を消去しました。');};
  function plusStatus(s){$('ciPlusStatus').textContent=s;}
  function promptText(){
   const d=db(),yr=$('ciYear').value;
@@ -192,12 +203,12 @@ function mount(){
    if(rows.length&&!confirm('現在の未保存候補にChatGPT結果を追加しますか？'))return;
    rows.push(...next);
   }
-  $('ciPlusText').value='';$('ciReview').hidden=false;render();plusStatus(count+'件を読み込みました。元画像と照合し、保存する候補を選択してください。');status('ChatGPT結果を取り込みました。まだ保存していません。');$('ciReview').scrollIntoView({block:'start',behavior:'smooth'});
+  next.forEach(r=>{r.checked=eligible(r,rows.indexOf(r));});$('ciPlusText').value='';$('ciReview').hidden=false;render();saveStatus('元画像と照合し、未入力の項目を補ってから保存してください。');plusStatus(count+'件を読み込みました。入力済みの正常候補は自動選択しました。元画像と照合してください。');status('ChatGPT結果を取り込みました。まだ保存していません。');$('ciReview').scrollIntoView({block:'start',behavior:'smooth'});
  };
- $('ciSelectComplete').onclick=()=>{
-  if(busy)return;const d=db();
-  rows.forEach((r,i)=>{r.checked=!!(validDate(r.date)&&Number.isSafeInteger(r.amount)&&r.amount>0&&r.detail.trim()&&!r.flag&&d.purposes?.includes(r.purpose)&&d.classes?.includes(r.classification)&&d.payments?.includes(r.payment)&&d.who?.includes(r.who)&&!duplicate(r,d.records)&&!rows.some((q,j)=>i!==j&&q.date===r.date&&Number(q.amount)===r.amount&&q.payment===r.payment));});render();status('不明・重複候補を除外して選択しました。保存前に必ず元画像と確認してください。');
+ const selectComplete=()=>{
+  if(busy)return;const d=db();rows.forEach((r,i)=>{r.checked=eligible(r,i,d);});render();const n=rows.filter(r=>r.checked).length;saveStatus(n?n+'件を選択しました。元画像と照合して保存してください。':'自動選択できる明細がありません。赤字の未入力項目を補い、登録する明細にチェックしてください。',!n);
  };
+ $('ciSelectComplete').onclick=selectComplete;$('ciSelectBottom').onclick=selectComplete;
  $('ciSelectNone').onclick=()=>{if(!busy){rows.forEach(r=>r.checked=false);render();}};
  $('ciRead').onclick=async()=>{
  if(busy)return;const files=[...$('ciFiles').files],year=Number($('ciYear').value);
@@ -219,13 +230,37 @@ function mount(){
  }catch(e){status('文字読み取りを開始できませんでした。通信環境や画像形式を確認し、もう一度試してください。');}
  finally{if(worker)try{await worker.terminate();}catch(e){}busy=false;$('ciRead').disabled=false;$('ciClear').disabled=false;$('ciFiles').value='';$('ciReview').hidden=false;render();}
  };
- $('ciSave').onclick=()=>{
- if(busy)return;const selected=rows.filter(r=>r.checked),d=db();if(!selected.length)return;
- if(selected.some(r=>!validDate(r.date)||!Number.isSafeInteger(r.amount)||r.amount<=0||r.amount>999999999||!r.detail.trim()||!d.purposes?.includes(r.purpose)||!d.classes?.includes(r.classification)||!d.payments?.includes(r.payment)||!d.who?.includes(r.who)))return status('選択した明細の日付、金額、店舗、用途、分類、支払い方法、誰用を確認してください。');
- const duplicates=selected.filter((r,i)=>duplicate(r,d.records)||selected.some((q,j)=>i!==j&&q.date===r.date&&q.amount===r.amount&&q.payment===r.payment)).length;
- if(!confirm((duplicates?'重複の可能性がある明細が '+duplicates+' 件あります。\n':'')+selected.length+'件の支出を登録しますか？'))return;
- try{const n=window.kakeiboImportCardRows(selected);rows=rows.filter(r=>!r.checked);if(!rows.length)raw='';render(); status(n+'件を端末に保存しました。Google同期の状態は設定画面から確認できます。');}catch(e){status(e.message||'保存に失敗しました。');}
+ function validateSelected(){
+  const selected=rows.filter(r=>r.checked),d=db();
+  if(!selected.length){saveStatus('保存する明細が選択されていません。「登録する明細」のチェックを入れるか、上の「入力済みの明細をまとめて選択」を押してください。',true);return null;}
+  const invalid=selected.find(r=>missingFields(r,d).length);
+  if(invalid){const i=rows.indexOf(invalid);saveStatus('明細 '+(i+1)+' の未入力・要修正：'+missingFields(invalid,d).join('、')+'。入力後にもう一度保存してください。',true);const row=$('ciRows').querySelector('[data-i="'+i+'"]');if(row){row.style.outline='2px solid #a62d30';row.scrollIntoView({block:'center',behavior:'smooth'});}return null;}
+  return selected;
+ }
+ function requestSave(){
+  if(busy)return;closeConfirm();const selected=validateSelected();if(!selected)return;
+  const duplicates=selected.filter((r,i)=>duplicate(r,db().records)||selected.some((q,j)=>i!==j&&q.date===r.date&&q.amount===r.amount&&q.payment===r.payment)).length;
+  const total=selected.reduce((n,r)=>n+r.amount,0);
+  pendingSignature=JSON.stringify(selected);
+  $('ciConfirmText').textContent=(duplicates?'⚠ 重複の可能性がある明細が '+duplicates+' 件あります。\n':'')+selected.length+'件・合計 ¥'+total.toLocaleString('ja-JP')+' を支出に登録しますか？';
+  saveStatus('登録内容を確認し、「登録する」を押してください。');
+  $('ciConfirmPanel').hidden=false;$('ciConfirmPanel').scrollIntoView({block:'nearest',behavior:'smooth'});
+ }
+ $('ciSave').onclick=requestSave;
+ $('ciCancelSave').onclick=()=>{closeConfirm();saveStatus('保存を取り消しました。明細は未保存のままです。');};
+ $('ciConfirmSave').onclick=()=>{
+  if(busy||!pendingSignature)return;
+  const selected=validateSelected();if(!selected){closeConfirm();return;}
+  if(JSON.stringify(selected)!==pendingSignature)return requestSave();
+  closeConfirm();busy=true;$('ciSave').disabled=true;
+  try{
+   if(typeof window.kakeiboImportCardRows!=='function')throw Error('保存機能が読み込まれていません。入力内容を控えてから、ページを再読み込みしてください。');
+   const n=window.kakeiboImportCardRows(selected);rows=rows.filter(r=>!r.checked);if(!rows.length)raw='';render();
+   const message=n+'件を端末に保存しました。'+(rows.length?' 残り '+rows.length+'件は未保存です。':'')+' シート同期の状態は設定画面から確認できます。';status(message);saveStatus(message);
+  }catch(e){const message=e.message||'保存に失敗しました。';status(message);saveStatus(message,true);}
+  finally{busy=false;warnings();}
  };
+
 }
 if(typeof document!=='undefined'&&document.getElementById)mount();
 })();

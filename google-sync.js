@@ -34,7 +34,7 @@ function decorate(){
 function loadGoogle(){if(window.google?.accounts?.oauth2)return Promise.resolve();if(googleLoad)return googleLoad;googleLoad=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>window.google?.accounts?.oauth2?resolve():reject(Error('Google認証を読み込めません'));s.onerror=()=>{s.remove();reject(Error('Google認証を読み込めません'))};document.head.append(s)}).catch(e=>{googleLoad=null;throw e});return googleLoad}
 function clearAuth(message){clearTimeout(expiryTimer);token=null;expires=0;connecting=false;attempt++;for(const a of Object.values(adapters())){a?.set(null,0);a?.status(message)}say(message);refresh()}
 function invalidate(rejected){if(rejected&&rejected===token)clearAuth('認証期限切れ・Googleで一括再接続してください')}
-function disconnect(){if(isBusy()||running)return;clearAuth('接続解除・端末に保存')}
+function disconnect(){if(isBusy()||running)return;clearAuth('接続解除・端末に保存');window.kakeiboNotify?.('Googleの接続が解除されました！')}
 function armExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(token&&!active())clearAuth('認証期限切れ・Googleで一括再接続してください')},Math.max(0,expires-Date.now()+100))}
 async function connect(){
  if(active()||connecting||running||isBusy())return;const a=adapters();if(!Object.values(a).every(Boolean)){say('同期機能を読み込めません。ページを再読み込みしてください。');return}
@@ -53,7 +53,7 @@ async function syncAll(automatic=false){
  const results=await Promise.allSettled(Object.values(a).map(x=>Promise.resolve().then(()=>x.sync())));
  running=false;const ok=results.every(r=>r.status==='fulfilled'&&r.value===true);
  if(active())say(ok?'すべて同期済み '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}):'一部の同期を確認できません。下の各項目を確認してください。');
- refresh();return ok
+ if(automatic!==true){if(ok)window.kakeiboNotify?.('スプレッドシートに同期されました！');else if(active())window.kakeiboNotify?.('一部の同期が完了していません。設定をご確認ください。','warning')}refresh();return ok
 }
 window.kakeiboGoogleHub={open,report,refresh,disconnect,invalidate,syncAll};
 mount();decorate();window.addEventListener('load',decorate);loadGoogle().catch(()=>{});

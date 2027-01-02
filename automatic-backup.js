@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 if(window.kakeiboBackup)return;
-const $=id=>document.getElementById(id), KEYS=['records','purposes','payments','who','classes','configUpdatedAt','financeV1','savingsGoal','savingsExtraV1'], CONFIG=['purposes','payments','who','classes'], SAL='kakeiboSalaryV1', DB='kakeiboDB';
+const $=id=>document.getElementById(id), KEYS=['records','purposes','payments','who','classes','configUpdatedAt','financeV1','incomeV1','savingsGoal','savingsExtraV1'], CONFIG=['purposes','payments','who','classes'], SAL='kakeiboSalaryV1', DB='kakeiboDB';
 const LIMIT=24*1024*1024,MAX=12,DAY=86400000;
 let timer=null,writing=Promise.resolve(), restoring=false, lastError='';
 const safe=v=>String(v??'').replace(/[<>]/g,c=>c==='<'?'＜':'＞');
@@ -27,13 +27,13 @@ async function put(copy,old){
 async function take(){
  let raw=payload(),all=await getAll(),latest=all.sort((a,b)=>b.id-a.id)[0];
  if(latest?.payload===raw){lastError='';await draw();return latest;}
- const id=Math.max(Date.now(),(latest?.id||0)+1),parsed=JSON.parse(raw),copy={id,payload:raw,expenses:parsed.db.records.filter(r=>!r.deleted).length,salary:parsed.salary.filter(r=>!r.deleted).length};
+ const id=Math.max(Date.now(),(latest?.id||0)+1),parsed=JSON.parse(raw),copy={id,payload:raw,expenses:parsed.db.records.filter(r=>!r.deleted).length,salary:parsed.salary.filter(r=>!r.deleted).length+(parsed.db.incomeV1||[]).filter(r=>!r.deleted).length};
  await put(copy,all);lastError='';await draw();return copy;
 }
 function checkpoint(){const work=writing.catch(()=>{}).then(take);writing=work.catch(e=>{lastError=e?.message||'保存失敗';const node=$('backupStatus');if(node)node.textContent='自動バックアップに失敗：'+lastError+'。データの書き出しをお試しください。'});return work}
 function schedule(){if(restoring)return;clearTimeout(timer);timer=setTimeout(()=>checkpoint().catch(()=>{}),400)}
 function dl(raw,date=Date.now()){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='家計簿バックアップ_'+new Date(date).toLocaleDateString('ja-JP').replaceAll('/','-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-async function draw(){const sel=$('backupHistory');if(!sel)return;try{const all=(await getAll()).sort((a,b)=>b.id-a.id),old=sel.value;sel.replaceChildren();for(const x of all){const o=document.createElement('option');o.value=String(x.id);o.textContent=new Date(x.id).toLocaleString('ja-JP')+'　支出 '+x.expenses+'件・給料 '+x.salary+'件';sel.append(o)}if(all.some(x=>String(x.id)===old))sel.value=old;$('backupStatus').textContent=lastError?'保存エラー：'+lastError:all.length?'自動バックアップ '+all.length+'世代／最新 '+new Date(all[0].id).toLocaleString('ja-JP'):'バックアップを準備しています。';$('backupRestore').disabled=$('backupDownloadOld').disabled=!all.length}catch(e){$('backupStatus').textContent='自動バックアップを読み込めません。手動の書き出しは利用できます。'}}
+async function draw(){const sel=$('backupHistory');if(!sel)return;try{const all=(await getAll()).sort((a,b)=>b.id-a.id),old=sel.value;sel.replaceChildren();for(const x of all){const o=document.createElement('option');o.value=String(x.id);o.textContent=new Date(x.id).toLocaleString('ja-JP')+'　支出 '+x.expenses+'件・収入 '+x.salary+'件';sel.append(o)}if(all.some(x=>String(x.id)===old))sel.value=old;$('backupStatus').textContent=lastError?'保存エラー：'+lastError:all.length?'自動バックアップ '+all.length+'世代／最新 '+new Date(all[0].id).toLocaleString('ja-JP'):'バックアップを準備しています。';$('backupRestore').disabled=$('backupDownloadOld').disabled=!all.length}catch(e){$('backupStatus').textContent='自動バックアップを読み込めません。手動の書き出しは利用できます。'}}
 const timestamp=r=>Number.isSafeInteger(r?.updatedAt)&&r.updatedAt>=0?r.updatedAt:0;
 function mergeRows(a,b,valid){
  const m=new Map(),legacy=[];
@@ -54,7 +54,7 @@ function prepare(raw,current,salaryApi,finance,savings){
  if(incoming.records.some(r=>!recordValid(r)))throw Error('支出に不正な行があるため復元を中止しました。');
  next.records=mergeRows(current.records,incoming.records.map(cleanRecord),recordValid);
  if((Number(incoming.configUpdatedAt)||0)>(Number(current.configUpdatedAt)||0)||!current.records.length&&!current.configUpdatedAt){for(const k of CONFIG)next[k]=[...new Set(incoming[k].map(safe))];next.configUpdatedAt=Number(incoming.configUpdatedAt)||0;}
- for(const [k,api] of [['financeV1',finance],['savingsExtraV1',savings]])if(incoming[k]!==undefined){if(!Array.isArray(incoming[k])||!api?.valid)throw Error('設定データの形式を確認できません。');next[k]=mergeRows(current[k],incoming[k],api.valid);}
+ for(const [k,api] of [['financeV1',finance],['savingsExtraV1',savings],['incomeV1',window.kakeiboIncomeApi]])if(incoming[k]!==undefined){if(!Array.isArray(incoming[k])||!api?.valid)throw Error('設定データの形式を確認できません。');next[k]=mergeRows(current[k],incoming[k],api.valid);}
  if(incoming.savingsGoal){const a=savingState(current.savingsGoal),b=savingState(incoming.savingsGoal),pick=(l,r)=>!l?r:!r||l.updated>r.updated||l.updated===r.updated&&(l.deleted||!r.deleted)?l:r;const states=x=>Object.fromEntries(Object.entries(x?.categoryStates||{}).filter(([k,r])=>typeof k==='string'&&k.length>0&&k.length<=24&&!['__proto__','prototype','constructor','toString','valueOf','hasOwnProperty'].includes(k)&&!/[|\x00-\x1f\x7f]/.test(k)&&r&&typeof r.hidden==='boolean'&&Number.isSafeInteger(r.updated)&&r.updated>0)),c=states(current.savingsGoal),d=states(incoming.savingsGoal),categoryStates=Object.fromEntries([...new Set([...Object.keys(c),...Object.keys(d)])].map(k=>{const l=c[k],r=d[k];return [k,!l?r:!r||l.updated>r.updated||l.updated===r.updated&&l.hidden?l:r]}));next.savingsGoal={version:3,categoryStates,categories:[...new Set([...(Array.isArray(current.savingsGoal?.categories)?current.savingsGoal.categories:[]),...(Array.isArray(incoming.savingsGoal?.categories)?incoming.savingsGoal.categories:[])])],goal:pick(a.goal,b.goal),balances:Object.fromEntries([...new Set([...Object.keys(a.balances),...Object.keys(b.balances)])].map(k=>[k,pick(a.balances[k],b.balances[k])]))}}
  const sal=isFull?o.salary:[];if(!Array.isArray(sal)||!salaryApi||sal.some(r=>!salaryApi.valid(r)))throw Error('給料データの形式を確認できません。');
  return {next,sal};
@@ -62,14 +62,14 @@ function prepare(raw,current,salaryApi,finance,savings){
 async function restore(raw){
  if(restoring)return;
  let setup;try{setup=prepare(raw,window.db,window.kakeiboSalaryBackup,window.kakeiboFinance,window.kakeiboSavingsExtra)}catch(e){alert('読み込みできません：'+e.message);return}
- if(!confirm('バックアップの支出・給料・貯金・設定を現在のデータに統合します。現在の新しい記録や削除済みの状態は優先して保持します。続けますか？'))return;
+ if(!confirm('バックアップの支出・収入・貯金・設定を現在のデータに統合します。現在の新しい記録や削除済みの状態は優先して保持します。続けますか？'))return;
  restoring=true;let before=null;
  try{
  await checkpoint();
  // Recompute after snapshot in case another sync completed.
  setup=prepare(raw,window.db,window.kakeiboSalaryBackup,window.kakeiboFinance,window.kakeiboSavingsExtra);before={...window.db};
  Object.assign(window.db,setup.next);try{window.save();window.kakeiboSalaryBackup.restore(setup.sal)}catch(e){for(const k of Object.keys(window.db))if(!(k in before))delete window.db[k];Object.assign(window.db,before);window.save();throw e;}
- try{window.fill();window.render();window.renderSettings?.();window.kakeiboSavingsExtra?.render()}catch(e){}
+ try{window.fill();window.render();window.renderSettings?.();window.kakeiboSavingsExtra?.render();window.kakeiboIncomeApi?.refresh()}catch(e){}
  $('backupStatus').textContent='バックアップを統合しました。Google同期は設定から確認できます。';window.kakeiboExpenseSaved?.();window.kakeiboSyncSavingsExtras?.();
  }catch(e){alert('復元できません：'+(e.message||e)+'。既存データは可能な限り保持しました。')}
  finally{restoring=false;schedule()}
@@ -78,7 +78,7 @@ function mount(){
  const anchor=$('settingCards');if(!anchor||$('backupPanel'))return;
  // Redirect legacy export/import to a complete backup, and accept old JSON too.
  const old=$('import')?.closest('.card');if(old){const buttons=old.querySelectorAll('button');if(buttons[0]){buttons[0].textContent='全データを書き出す';buttons[0].onclick=()=>{try{dl(payload())}catch(e){alert(e.message)}}}if(buttons[1])buttons[1].textContent='バックアップを読み込む';const input=$('import');if(input){input.onchange=async()=>{const f=input.files[0];input.value='';if(!f)return;if(f.size>LIMIT){alert('バックアップが大きすぎます。');return}try{await restore(await f.text())}catch(e){alert(e.message)}}}}
- anchor.insertAdjacentHTML('beforebegin','<details class="card collapsible" id="backupPanel"><summary class="collapseHead"><b>自動バックアップ</b></summary><div class="collapseBody"><p class="sub">支出・給料・貯金・予算・固定費・設定を端末に自動保存します。最大12世代（容量制限あり）。Google認証情報やレシート画像は含めません。</p><p id="backupStatus" class="sub" role="status"></p><div class="row" style="flex-wrap:wrap"><button id="backupNow" type="button">今すぐバックアップ</button><button id="backupDownload" class="secondary" type="button">最新データを書き出す</button></div><div class="field" style="margin-top:12px"><label for="backupHistory">過去のバックアップ</label><select id="backupHistory"></select></div><div class="row" style="flex-wrap:wrap"><button id="backupDownloadOld" class="secondary" type="button">選択分を書き出す</button><button id="backupRestore" class="secondary" type="button">現在のデータへ統合</button></div><p class="sub">端末内の履歴はブラウザのデータ削除や端末故障で失われます。必要なときはJSONを書き出して安全な場所に保管してください。削除済みの記録や新しい記録は統合時に上書きしません。</p></div></details>');
+ anchor.insertAdjacentHTML('beforebegin','<details class="card collapsible" id="backupPanel"><summary class="collapseHead"><b>自動バックアップ</b></summary><div class="collapseBody"><p class="sub">支出・収入・貯金・予算・固定費・設定を端末に自動保存します。最大12世代（容量制限あり）。Google認証情報やレシート画像は含めません。</p><p id="backupStatus" class="sub" role="status"></p><div class="row" style="flex-wrap:wrap"><button id="backupNow" type="button">今すぐバックアップ</button><button id="backupDownload" class="secondary" type="button">最新データを書き出す</button></div><div class="field" style="margin-top:12px"><label for="backupHistory">過去のバックアップ</label><select id="backupHistory"></select></div><div class="row" style="flex-wrap:wrap"><button id="backupDownloadOld" class="secondary" type="button">選択分を書き出す</button><button id="backupRestore" class="secondary" type="button">現在のデータへ統合</button></div><p class="sub">端末内の履歴はブラウザのデータ削除や端末故障で失われます。必要なときはJSONを書き出して安全な場所に保管してください。削除済みの記録や新しい記録は統合時に上書きしません。</p></div></details>');
  $('backupNow').onclick=()=>checkpoint().catch(e=>alert(e.message||e));
  $('backupDownload').onclick=()=>{try{dl(payload())}catch(e){alert(e.message)}};
  const chosen=async()=>{const id=Number($('backupHistory').value);return (await getAll()).find(x=>x.id===id)};

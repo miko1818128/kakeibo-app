@@ -55,7 +55,7 @@ function prepare(raw,current,salaryApi,finance,savings){
  next.records=mergeRows(current.records,incoming.records.map(cleanRecord),recordValid);
  if((Number(incoming.configUpdatedAt)||0)>(Number(current.configUpdatedAt)||0)||!current.records.length&&!current.configUpdatedAt){for(const k of CONFIG)next[k]=[...new Set(incoming[k].map(safe))];next.configUpdatedAt=Number(incoming.configUpdatedAt)||0;}
  for(const [k,api] of [['financeV1',finance],['savingsExtraV1',savings]])if(incoming[k]!==undefined){if(!Array.isArray(incoming[k])||!api?.valid)throw Error('設定データの形式を確認できません。');next[k]=mergeRows(current[k],incoming[k],api.valid);}
- if(incoming.savingsGoal){const a=savingState(current.savingsGoal),b=savingState(incoming.savingsGoal),pick=(l,r)=>!l?r:!r||l.updated>=r.updated?l:r;next.savingsGoal={version:3,goal:pick(a.goal,b.goal),balances:Object.fromEntries([...new Set([...Object.keys(a.balances),...Object.keys(b.balances)])].map(k=>[k,pick(a.balances[k],b.balances[k])]))}}
+ if(incoming.savingsGoal){const a=savingState(current.savingsGoal),b=savingState(incoming.savingsGoal),pick=(l,r)=>!l?r:!r||l.updated>r.updated||l.updated===r.updated&&(l.deleted||!r.deleted)?l:r;next.savingsGoal={version:3,categories:[...new Set([...(Array.isArray(current.savingsGoal?.categories)?current.savingsGoal.categories:[]),...(Array.isArray(incoming.savingsGoal?.categories)?incoming.savingsGoal.categories:[])])],goal:pick(a.goal,b.goal),balances:Object.fromEntries([...new Set([...Object.keys(a.balances),...Object.keys(b.balances)])].map(k=>[k,pick(a.balances[k],b.balances[k])]))}}
  const sal=isFull?o.salary:[];if(!Array.isArray(sal)||!salaryApi||sal.some(r=>!salaryApi.valid(r)))throw Error('給料データの形式を確認できません。');
  return {next,sal};
 }

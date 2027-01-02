@@ -70,7 +70,7 @@ async function restore(raw){
  setup=prepare(raw,window.db,window.kakeiboSalaryBackup,window.kakeiboFinance,window.kakeiboSavingsExtra);before={...window.db};
  Object.assign(window.db,setup.next);try{window.save();window.kakeiboSalaryBackup.restore(setup.sal)}catch(e){for(const k of Object.keys(window.db))if(!(k in before))delete window.db[k];Object.assign(window.db,before);window.save();throw e;}
  try{window.fill();window.render();window.renderSettings?.();window.kakeiboSavingsExtra?.render();window.kakeiboIncomeApi?.refresh()}catch(e){}
- $('backupStatus').textContent='バックアップを統合しました。Google同期は設定から確認できます。';window.kakeiboExpenseSaved?.();window.kakeiboSyncSavingsExtras?.();
+ $('backupStatus').textContent='バックアップを統合しました。Google同期は設定から確認できます。';window.kakeiboNotify?.('バックアップが復元されました！');window.kakeiboExpenseSaved?.();window.kakeiboSyncSavingsExtras?.();
  }catch(e){alert('復元できません：'+(e.message||e)+'。既存データは可能な限り保持しました。')}
  finally{restoring=false;schedule()}
 }
@@ -79,7 +79,7 @@ function mount(){
  // Redirect legacy export/import to a complete backup, and accept old JSON too.
  const old=$('import')?.closest('.card');if(old){const buttons=old.querySelectorAll('button');if(buttons[0]){buttons[0].textContent='全データを書き出す';buttons[0].onclick=()=>{try{dl(payload())}catch(e){alert(e.message)}}}if(buttons[1])buttons[1].textContent='バックアップを読み込む';const input=$('import');if(input){input.onchange=async()=>{const f=input.files[0];input.value='';if(!f)return;if(f.size>LIMIT){alert('バックアップが大きすぎます。');return}try{await restore(await f.text())}catch(e){alert(e.message)}}}}
  anchor.insertAdjacentHTML('beforebegin','<details class="card collapsible" id="backupPanel"><summary class="collapseHead"><b>自動バックアップ</b></summary><div class="collapseBody"><p class="sub">支出・収入・貯金・予算・固定費・設定を端末に自動保存します。最大12世代（容量制限あり）。Google認証情報やレシート画像は含めません。</p><p id="backupStatus" class="sub" role="status"></p><div class="row" style="flex-wrap:wrap"><button id="backupNow" type="button">今すぐバックアップ</button><button id="backupDownload" class="secondary" type="button">最新データを書き出す</button></div><div class="field" style="margin-top:12px"><label for="backupHistory">過去のバックアップ</label><select id="backupHistory"></select></div><div class="row" style="flex-wrap:wrap"><button id="backupDownloadOld" class="secondary" type="button">選択分を書き出す</button><button id="backupRestore" class="secondary" type="button">現在のデータへ統合</button></div><p class="sub">端末内の履歴はブラウザのデータ削除や端末故障で失われます。必要なときはJSONを書き出して安全な場所に保管してください。削除済みの記録や新しい記録は統合時に上書きしません。</p></div></details>');
- $('backupNow').onclick=()=>checkpoint().catch(e=>alert(e.message||e));
+ $('backupNow').onclick=()=>checkpoint().then(()=>window.kakeiboNotify?.('バックアップが保存されました！')).catch(e=>alert(e.message||e));
  $('backupDownload').onclick=()=>{try{dl(payload())}catch(e){alert(e.message)}};
  const chosen=async()=>{const id=Number($('backupHistory').value);return (await getAll()).find(x=>x.id===id)};
  $('backupDownloadOld').onclick=async()=>{try{const x=await chosen();if(x)dl(x.payload,x.id)}catch(e){alert(e.message)}};
